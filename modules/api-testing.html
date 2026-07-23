@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>API Testing — BSCP Notes</title>
+<meta name="description" content="BSCP study notes on API testing: recon, hidden endpoints, mass assignment, and server-side parameter pollution.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+
+<div class="topbar">
+  <div class="brand"><span class="dot"></span>BSCP Notes <span class="sub">// module 01</span></div>
+  <nav>
+    <a href="../index.html">Modules</a>
+    <a href="https://portswigger.net/web-security/api-testing" target="_blank" rel="noopener">Academy source ↗</a>
+  </nav>
+  <button class="menu-btn" aria-label="Toggle contents">☰</button>
+</div>
+<div class="progress-rail"><div class="progress-fill"></div></div>
+
+<div class="page">
+
+  <aside class="toc">
+    <div class="toc-label">On this page</div>
+    <ol>
+      <li class="grp">Foundations</li>
+      <li><a href="#what-is-api">What's an API, actually</a></li>
+      <li><a href="#what-is-rest">REST in one page</a></li>
+
+      <li class="grp">Recon</li>
+      <li><a href="#api-recon">API recon — the mindset</a></li>
+      <li><a href="#api-docs">Finding documentation</a></li>
+      <li><a href="#identifying-endpoints">Identifying endpoints</a></li>
+      <li><a href="#http-methods">HTTP methods per endpoint</a></li>
+      <li><a href="#content-types">Content-type switching</a></li>
+      <li><a href="#hidden-endpoints">Fuzzing hidden endpoints</a></li>
+      <li><a href="#hidden-parameters">Finding hidden parameters</a></li>
+
+      <li class="grp">Vulnerabilities</li>
+      <li><a href="#mass-assignment">Mass assignment</a></li>
+      <li><a href="#prevention">Preventing API vulns</a></li>
+
+      <li class="grp">Server-Side Parameter Pollution</li>
+      <li><a href="#sspp-overview">SSPP — overview</a></li>
+      <li><a href="#sspp-query">In the query string</a></li>
+      <li><a href="#sspp-path">In REST paths</a></li>
+      <li><a href="#sspp-json">In structured data (JSON)</a></li>
+      <li><a href="#sspp-tools">Automated tools &amp; prevention</a></li>
+    </ol>
+  </aside>
+
+  <main class="content">
+
+    <div class="module-head">
+      <div class="eyebrow">module 01 · api testing</div>
+      <h1>API Testing</h1>
+      <p class="lede">
+        How to map an API's real attack surface before touching a single payload, then
+        how two of the most-missed API bug classes actually work: <strong>mass assignment</strong>
+        and <strong>server-side parameter pollution</strong>. Written as study notes, Manglish
+        and all — this is how I actually think through it.
+      </p>
+    </div>
+
+    <!-- ============ FOUNDATIONS ============ -->
+    <section class="topic" id="what-is-api">
+      <h2><span class="num">00.1</span> What's an API, actually</h2>
+      <p class="desc">The one-paragraph version, before any of the jargon below makes sense.</p>
+
+      <p>An <strong>API (Application Programming Interface)</strong> is just how two systems talk
+      to each other — one side asks for something, the other side responds. Think of it like a
+      restaurant: you (the app) don't walk into the kitchen (the server/database) yourself. You
+      give your order to a waiter (the API), the waiter takes it to the kitchen, and brings the
+      result back.</p>
+
+      <div class="term">
+        <div class="term-bar"><span class="tag req">you → waiter</span></div>
+        <pre>"Cuaca KL hari ni?"  →  Weather API  →  Server</pre>
+      </div>
+      <div class="term">
+        <div class="term-bar"><span class="tag res">waiter → you</span></div>
+        <pre>"32°C, cerah"  ←  Weather API  ←  Server</pre>
+      </div>
+
+      <p>Everything else in this module is just vocabulary for parts of that exchange:</p>
+      <div class="twrap"><table>
+        <tr><th>Term</th><th>Maps to the analogy</th></tr>
+        <tr><td>Endpoint <code>/api/users/123</code></td><td>a specific item on the menu</td></tr>
+        <tr><td>HTTP method (GET/POST/…)</td><td>the type of order — read, create, change, delete</td></tr>
+        <tr><td>Parameter <code>?name=peter</code></td><td>the extra detail in your order — "kurang pedas"</td></tr>
+      </table></div>
+
+      <div class="callout tip">
+        <span class="k">why this matters for testing</span>
+        <p>Attacking an API is almost always attacking the <em>translation layer</em> — how the
+        waiter (front-end / public API) rewords your order before passing it to the kitchen
+        (internal API / back-end). Every bug class in this module lives in that translation step.</p>
+      </div>
+    </section>
+
+    <section class="topic" id="what-is-rest">
+      <h2><span class="num">00.2</span> REST in one page</h2>
+      <p class="desc">Not a protocol — a set of conventions for shaping an API.</p>
+
+      <p><strong>REST (Representational State Transfer)</strong> is a design convention, not a
+      technology. An API that follows it is called <strong>RESTful</strong>. Two ideas carry the
+      whole thing:</p>
+
+      <h3>1. Everything is a "resource" with its own URL</h3>
+      <div class="term">
+        <div class="term-bar"><span class="tag">path anatomy</span></div>
+        <pre>/api/users/123
+ ├── /api    <span class="mute">root of the API</span>
+ ├── /users  <span class="hl2">resource — "users"</span>
+ └── /123    <span class="hl">parameter — this specific user's id</span></pre>
+      </div>
+
+      <h3>2. The HTTP method is the action, the URL is the target</h3>
+      <p>Same URL, different verb, different consequence — this is exactly why you test
+      every method against every endpoint later in this module.</p>
+      <div class="twrap"><table>
+        <tr><th>Method</th><th>Action</th><th>Example</th></tr>
+        <tr><td><code>GET</code></td><td>read</td><td><code>GET /api/users/123</code> → view user 123</td></tr>
+        <tr><td><code>POST</code></td><td>create</td><td><code>POST /api/users</code> → create a new user</td></tr>
+        <tr><td><code>PUT</code></td><td>replace whole resource</td><td><code>PUT /api/users/123</code></td></tr>
+        <tr><td><code>PATCH</code></td><td>partial update</td><td><code>PATCH /api/users/123</code> → update email only</td></tr>
+        <tr><td><code>DELETE</code></td><td>remove</td><td><code>DELETE /api/users/123</code></td></tr>
+      </table></div>
+
+      <div class="callout">
+        <span class="k">testing implication</span>
+        <p>Because REST parameters often live <em>inside the path</em> (<code>/users/123</code>)
+        rather than the query string (<code>?id=123</code>), the injection technique changes too —
+        path-based params get tested with traversal (<code>../</code>), query-string params get
+        tested with <code>#</code> / <code>&amp;</code>. Covered in full under SSPP below.</p>
+      </div>
+    </section>
+
+    <!-- ============ RECON ============ -->
+    <section class="topic" id="api-recon">
+      <h2><span class="num">01</span> API recon — the mindset</h2>
+      <p class="desc">You can't attack what you haven't mapped.</p>
+
+      <p>Before touching any payload, the goal is to build a full picture of the API's attack
+      surface:</p>
+      <ul>
+        <li><strong>Endpoints</strong> — what resources exist (<code>/api/books</code>, <code>/api/books/mystery</code>)</li>
+        <li><strong>Input</strong> — required vs optional parameters</li>
+        <li><strong>Request shape</strong> — supported HTTP methods, supported content types</li>
+        <li><strong>Guardrails</strong> — rate limits, authentication mechanism</li>
+      </ul>
+      <div class="callout tip">
+        <span class="k">mental model</span>
+        <p>Recon is walking through a shop noting every counter before deciding which counter to
+        rob. Skipping this step is how you miss the one undocumented endpoint that actually
+        matters.</p>
+      </div>
+    </section>
+
+    <section class="topic" id="api-docs">
+      <h2><span class="num">02</span> Finding documentation</h2>
+      <p class="desc">If it's documented, someone already drew you the map.</p>
+
+      <p>Two flavours: <strong>human-readable</strong> (explanations, examples — for developers)
+      and <strong>machine-readable</strong> (JSON/YAML — for tooling, e.g. OpenAPI/Swagger specs).
+      If the API is public-facing, always check for docs first.</p>
+
+      <h3>If docs aren't public, hunt through the app</h3>
+      <p>Crawl with Burp Scanner, or browse manually, watching for:</p>
+      <div class="term">
+        <div class="term-bar"><span class="tag">common doc paths</span></div>
+        <pre>/api
+/swagger/index.html
+/openapi.json</pre>
+      </div>
+
+      <p>Found a resource endpoint? Walk the base path backwards — each level might hold an
+      index or spec file:</p>
+      <div class="term">
+        <div class="term-bar"><span class="tag">found</span></div>
+        <pre>/api/swagger/v1/users/123</pre>
+      </div>
+      <div class="term">
+        <div class="term-bar"><span class="tag req">check each parent</span></div>
+        <pre>/api/swagger/v1
+/api/swagger
+/api</pre>
+      </div>
+
+      <h3>Using what you find</h3>
+      <ul>
+        <li><strong>Burp Scanner</strong> — crawl and audit straight from an OpenAPI/YAML file</li>
+        <li><strong>OpenAPI Parser BApp</strong> — turns a spec into Burp-usable endpoints</li>
+        <li><strong>Postman / SoapUI</strong> — import the spec, auto-generate a request collection</li>
+      </ul>
+
+      <div class="burpcard">
+        <div class="bh">Burp walkthrough — crawl the app</div>
+        <ol class="steps">
+          <li>Open the target in Burp's browser (<code>Proxy → Intercept → Open Browser</code>) so traffic gets logged.</li>
+          <li>Browse the app a little manually first — this "seeds" Burp's history.</li>
+          <li>Go to <code>Target → Site map</code>, right-click the domain → <strong>Scan</strong>.</li>
+          <li>Set <strong>Scan type = Crawl</strong> only (not "Crawl and Audit") — no payloads fired yet.</li>
+          <li>Click <strong>OK</strong>, watch progress under the <strong>Dashboard → Tasks</strong> panel.</li>
+          <li>Results populate the <code>Site map</code> tree once done.</li>
+        </ol>
+        <div class="callout warn"><span class="k">before you scan</span><p>Set scope first (<code>Target → Scope</code>) so Burp never wanders outside the authorized target. Log in first too, or Burp only sees the unauthenticated pages.</p></div>
+      </div>
+    </section>
+
+    <section class="topic" id="identifying-endpoints">
+      <h2><span class="num">03</span> Identifying endpoints</h2>
+      <p class="desc">Docs can be wrong or stale — verify by browsing and reading the JS.</p>
+
+      <p>Even with docs in hand, browse the app anyway. Watch URL structure for patterns like
+      <code>/api/</code>, and — this is the part people skip — <strong>read the JavaScript</strong>.
+      JS files often reference endpoints that were never triggered through the normal UI (an
+      admin function that just hasn't been clicked yet, for example).</p>
+
+      <div class="burpcard">
+        <div class="bh">Burp walkthrough — extract endpoints from JS</div>
+        <h4>A. Manual</h4>
+        <ol class="steps">
+          <li><code>Target → Site map</code>, filter for <code>.js</code> files.</li>
+          <li>Open one, check the <strong>Response</strong> panel.</li>
+          <li><kbd>Ctrl+F</kbd> inside the response for <code>/api/</code>, <code>fetch(</code>, <code>axios.</code>, <code>endpoint</code>.</li>
+        </ol>
+        <h4>B. Automated — JS Link Finder BApp</h4>
+        <ol class="steps">
+          <li><code>Extensions → BApp Store</code> → search <strong>"JS Link Finder"</strong> → Install.</li>
+          <li>Run a crawl first (previous section) so there's JS traffic for it to process.</li>
+          <li>Check the <strong>JS Link Finder</strong> output tab for extracted paths.</li>
+          <li>Right-click any result → <strong>Send to Repeater</strong> to test it directly.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="topic" id="http-methods">
+      <h2><span class="num">04</span> HTTP methods per endpoint</h2>
+      <p class="desc">One endpoint can wear several "personalities" depending on the verb.</p>
+
+      <div class="term">
+        <div class="term-bar"><span class="tag">same path, different actions</span></div>
+        <pre><span class="hl2">GET</span>    /api/tasks       <span class="mute">→ list tasks</span>
+<span class="hl2">POST</span>   /api/tasks       <span class="mute">→ create a task</span>
+<span class="hl2">DELETE</span> /api/tasks/1     <span class="mute">→ delete task 1</span></pre>
+      </div>
+      <p>An endpoint you only ever see used with <code>GET</code> in the UI might still accept
+      <code>PUT</code> or <code>DELETE</code> server-side — untested methods are extra attack surface.</p>
+
+      <div class="burpcard">
+        <div class="bh">Burp walkthrough — cycle HTTP methods with Intruder</div>
+        <ol class="steps">
+          <li>Send the target request to Intruder (right-click → <strong>Send to Intruder</strong>).</li>
+          <li><code>Positions</code> tab — highlight the method itself (e.g. <code>GET</code>), click <strong>Add §</strong> so it reads <code>§GET§ /api/tasks/1 HTTP/1.1</code>.</li>
+          <li>Clear any other auto-added payload markers — only the method should be marked.</li>
+          <li><code>Payloads</code> tab → <strong>Payload type: Simple list</strong> → <strong>Add from list… → HTTP verbs</strong> (Burp's built-in list).</li>
+          <li><strong>Start attack.</strong></li>
+          <li>Read the <strong>Status code</strong> column: <code>200/201</code> = accepted, <code>405</code> = not allowed, <code>401/403</code> = exists but needs auth.</li>
+        </ol>
+        <div class="callout warn"><span class="k">be careful</span><p>Only run this against low-priority/disposable resources — a working <code>DELETE</code> or <code>PUT</code> can actually destroy or alter real data.</p></div>
+      </div>
+    </section>
+
+    <section class="topic" id="content-types">
+      <h2><span class="num">05</span> Content-type switching</h2>
+      <p class="desc">Same endpoint, different parser, different security posture.</p>
+      <p>An endpoint might validate cleanly for JSON but hand XML straight to a vulnerable
+      parser (hello, XXE). Changing <code>Content-Type</code> and reformatting the body can:</p>
+      <ul>
+        <li>trigger errors that leak internal details</li>
+        <li>bypass a defense that was only implemented for one format</li>
+        <li>land on completely different processing logic</li>
+      </ul>
+      <div class="callout tip"><span class="k">tooling</span><p>The <strong>Content type converter BApp</strong> auto-converts request bodies between JSON and XML, so you don't hand-rewrite the body every time.</p></div>
+    </section>
+
+    <section class="topic" id="hidden-endpoints">
+      <h2><span class="num">06</span> Fuzzing hidden endpoints</h2>
+      <p class="desc">Guess siblings of an endpoint you already know.</p>
+      <p>Known: <code>PUT /api/user/update</code>. Likely siblings: <code>delete</code>, <code>add</code>,
+      <code>disable</code> — same structure, different verb-like path segment.</p>
+
+      <div class="burpcard">
+        <div class="bh">Burp walkthrough — Intruder path fuzzing</div>
+        <ol class="steps">
+          <li>Send the known request to Intruder.</li>
+          <li>Mark the variable path segment: <code>PUT /api/user/§update§</code>.</li>
+          <li>Load a wordlist of common API action names (<code>delete</code>, <code>add</code>, <code>remove</code>, <code>edit</code>, <code>disable</code>…) — plus terms specific to this app from your recon.</li>
+          <li>Start attack, sort by status code / length to spot anything that isn't a plain 404.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="topic" id="hidden-parameters">
+      <h2><span class="num">07</span> Finding hidden parameters</h2>
+      <p class="desc">Undocumented parameters an API silently supports.</p>
+
+      <div class="twrap"><table>
+        <tr><th>Situation</th><th>Best tool</th></tr>
+        <tr><td>One specific endpoint, want the most thorough sweep</td><td><strong>Param Miner</strong></td></tr>
+        <tr><td>Custom wordlist, manual control</td><td><strong>Intruder</strong></td></tr>
+        <tr><td>Find unlinked content/files, not just params</td><td><strong>Content Discovery</strong></td></tr>
+      </table></div>
+
+      <div class="burpcard">
+        <div class="bh">Burp walkthrough — Intruder (manual wordlist)</div>
+        <ol class="steps">
+          <li>Send request to Intruder, mark a new/existing parameter position: <code>?category=fiction&amp;§param§=1</code>.</li>
+          <li><code>Payloads</code> → Simple list → load a param-name wordlist (e.g. SecLists <code>param-names.txt</code>) plus app-specific guesses from recon.</li>
+          <li>Start attack — sort by <strong>Length</strong>; a parameter that's actually processed usually changes response size or status.</li>
+        </ol>
+      </div>
+
+      <div class="burpcard">
+        <div class="bh">Burp walkthrough — Param Miner BApp (automated, smarter)</div>
+        <ol class="steps">
+          <li><code>Extensions → BApp Store</code> → install <strong>Param Miner</strong>.</li>
+          <li>Add the target domain to <code>Target → Scope</code> (Param Miner relies on this).</li>
+          <li>Right-click the request → <strong>Extensions → Param Miner →</strong> pick <code>Guess params</code> / <code>Guess headers</code> / <code>Guess JSON params</code> (this last one matters most for APIs).</li>
+          <li>Check the Param Miner output tab for anything flagged as affecting the response.</li>
+        </ol>
+      </div>
+
+      <div class="burpcard">
+        <div class="bh">Burp walkthrough — Content Discovery (unlinked paths)</div>
+        <ol class="steps">
+          <li>Right-click the domain/node in <code>Site map</code> → <strong>Engagement tools → Discover content</strong>.</li>
+          <li>Start the session — Burp requests common paths, parses responses for new links, and recurses.</li>
+          <li>Review results in the <code>Session</code> tab, send anything interesting to Repeater.</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- ============ VULNERABILITIES ============ -->
+    <section class="topic" id="mass-assignment">
+      <h2><span class="num">08</span> Mass assignment</h2>
+      <p class="desc">Also called auto-binding — a framework convenience turned into a privilege-escalation bug.</p>
+
+      <p>Many frameworks auto-bind the entire JSON body straight onto an internal object, to save
+      the developer from writing manual field mapping:</p>
+      <div class="term">
+        <div class="term-bar"><span class="tag">conceptual, vulnerable</span></div>
+        <pre>user.update(request.json)  <span class="mute">// binds EVERY field in the body, not just the intended ones</span></pre>
+      </div>
+      <p>If the developer never explicitly restricts which fields are bindable, <em>every</em>
+      property in the JSON body gets applied — including ones never meant to be user-editable,
+      like <code>isAdmin</code>.</p>
+
+      <div class="callout tip">
+        <span class="k">analogy</span>
+        <p>A bank counter form that's only <em>printed</em> with "name" and "email" fields — but
+        the clerk types in whatever you hand-write on the form, even fields that aren't printed.
+        Write "account_type: premium" in the margin and it still gets processed.</p>
+      </div>
+
+      <h3>Step 1 — spot the hidden field</h3>
+      <p>Compare what <code>GET</code> returns against what <code>PATCH</code> accepts:</p>
+      <div class="term">
+        <div class="term-bar"><span class="tag req">PATCH /api/users/ (sent)</span></div>
+        <pre>{ "username": "wiener", "email": "wiener@example.com" }</pre>
+      </div>
+      <div class="term">
+        <div class="term-bar"><span class="tag res">GET /api/users/123 (returned)</span></div>
+        <pre>{
+  "id": 123,
+  "name": "John Doe",
+  "email": "john@example.com",
+  <span class="hl">"isAdmin": "false"</span>
+}</pre>
+      </div>
+      <p><code>id</code> and <code>isAdmin</code> exist on the object but never appear in the
+      PATCH body — both are candidates.</p>
+
+      <h3>Step 2 — baseline: send it back with the same value</h3>
+      <div class="term"><div class="term-bar"><span class="tag req">PATCH — control test</span></div>
+      <pre>{ "username": "wiener", "email": "wiener@example.com", "isAdmin": false }</pre></div>
+
+      <h3>Step 3 — send an invalid value, compare the error</h3>
+      <div class="term"><div class="term-bar"><span class="tag req">PATCH — invalid value</span></div>
+      <pre>{ "username": "wiener", "email": "wiener@example.com", "isAdmin": "foo" }</pre></div>
+      <p>Same response as step 2 → likely ignored server-side. <strong>Different</strong> response
+      (validation error, type mismatch) → the field is genuinely being processed.</p>
+
+      <h3>Step 4 — exploit</h3>
+      <div class="term"><div class="term-bar"><span class="tag req">PATCH — exploit</span></div>
+      <pre>{ "username": "wiener", "email": "wiener@example.com", <span class="hl">"isAdmin": true</span> }</pre></div>
+
+      <h3>Step 5 — verify, don't assume</h3>
+      <p>A <code>200 OK</code> isn't proof. Log in as <code>wiener</code> and actually try to reach
+      admin-only functionality before calling it confirmed.</p>
+
+      <div class="burpcard">
+        <div class="bh">Burp walkthrough</div>
+        <ol class="steps">
+          <li>Capture the <code>GET</code> and <code>PATCH</code> requests, send both to Repeater in separate tabs to diff manually (or use <strong>Comparer</strong>).</li>
+          <li>Edit the PATCH body directly in Repeater for each test step above; send and read the response each time.</li>
+          <li>Once exploited, browse as the target user in Burp's browser to confirm real privilege change.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="topic" id="prevention">
+      <h2><span class="num">09</span> Preventing API vulnerabilities</h2>
+      <p class="desc">The checklist side — what a remediation answer should say on the exam.</p>
+      <ul>
+        <li>Secure API documentation if it isn't meant to be public.</li>
+        <li>Keep documentation current, so <em>legitimate</em> testers see the real attack surface.</li>
+        <li><strong>Allowlist</strong> permitted HTTP methods per endpoint.</li>
+        <li>Validate that content type matches what's expected for each request/response.</li>
+        <li>Use generic error messages — don't let error text reveal which fields are processed.</li>
+        <li>Apply protections to <em>every</em> API version still live, not just current production.</li>
+        <li>For mass assignment specifically: <strong>allowlist</strong> updatable properties, <strong>blocklist</strong> sensitive ones as a backstop.</li>
+      </ul>
+      <div class="callout">
+        <span class="k">allowlist vs blocklist</span>
+        <p>Allowlist = bouncer with a guest list — default is <em>deny</em>, so a new sensitive
+        field added later is safe by default. Blocklist = a list of banned names — default is
+        <em>allow</em>, so a forgotten new field is exposed by default. Exam answer: prefer allowlist.</p>
+      </div>
+    </section>
+
+    <!-- ============ SSPP ============ -->
+    <section class="topic" id="sspp-overview">
+      <h2><span class="num">10</span> Server-side parameter pollution — overview</h2>
+      <p class="desc">When the front-end embeds your input into a request to an internal API without encoding it.</p>
+      <p>Some systems have internal APIs that aren't directly reachable from the internet. SSPP
+      happens when a public-facing app builds a request to that internal API using your input,
+      without properly encoding it for the context it lands in. Because of that, you can
+      potentially:</p>
+      <ul>
+        <li>override an existing parameter</li>
+        <li>change application behaviour</li>
+        <li>reach data you're not authorized to see</li>
+      </ul>
+      <p>Test every kind of input — query params, form fields, headers, path segments — anywhere
+      user input might get forwarded into an internal request.</p>
+      <div class="callout warn">
+        <span class="k">don't confuse the names</span>
+        <p>"HTTP parameter pollution" sometimes refers to a WAF-bypass technique — different
+        thing. "Server-side <em>prototype</em> pollution" is also a different vulnerability class
+        (JS object prototypes) despite the similar name.</p>
+      </div>
+    </section>
+
+    <section class="topic" id="sspp-query">
+      <h2><span class="num">10.1</span> SSPP in the query string</h2>
+      <p class="desc">Inject query syntax characters (<code>#</code>, <code>&amp;</code>, <code>=</code>) and watch how the response changes.</p>
+
+      <div class="term">
+        <div class="term-bar"><span class="tag req">your request</span></div>
+        <pre>GET /userSearch?name=peter&amp;back=/home</pre>
+      </div>
+      <div class="term">
+        <div class="term-bar"><span class="tag res">server-side request to internal API</span></div>
+        <pre>GET /users/search?name=peter&amp;publicProfile=true</pre>
+      </div>
+
+      <h3>1. Truncate with <code>#</code></h3>
+      <p><code>#</code> normally marks a URL fragment (never sent to the server). URL-encode it
+      as <code>%23</code> so it survives to the front-end, which may then hand it to the internal
+      system as a literal <code>#</code> — truncating everything after it.</p>
+      <div class="term"><div class="term-bar"><span class="tag req">sent</span></div>
+      <pre>GET /userSearch?name=peter<span class="hl">%23</span>foo&amp;back=/home</pre></div>
+      <div class="term"><div class="term-bar"><span class="tag res">internal request becomes</span></div>
+      <pre>GET /users/search?name=peter<span class="hl">#foo</span>&amp;publicProfile=true</pre></div>
+      <p>If the internal system treats <code>#</code> as a real truncation point, <code>&amp;publicProfile=true</code>
+      disappears entirely — potentially returning non-public profiles.</p>
+      <div class="callout"><span class="k">reading the response</span><p>Returns user <code>peter</code> → likely truncated. Returns <code>Invalid name</code> → <code>foo</code> was probably treated as part of the username, i.e. not truncated.</p></div>
+
+      <h3>2. Inject with <code>&amp;</code> (test first)</h3>
+      <div class="term"><div class="term-bar"><span class="tag req">sent</span></div>
+      <pre>GET /userSearch?name=peter<span class="hl">%26</span>foo=xyz&amp;back=/home</pre></div>
+      <div class="term"><div class="term-bar"><span class="tag res">internal request becomes</span></div>
+      <pre>GET /users/search?name=peter<span class="hl">&amp;foo=xyz</span>&amp;publicProfile=true</pre></div>
+
+      <h3>3. Inject a <em>valid</em> parameter name</h3>
+      <p>Use a real parameter you already identified (see <a href="#hidden-parameters">§07</a>),
+      e.g. <code>email</code>:</p>
+      <div class="term"><div class="term-bar"><span class="tag req">sent</span></div>
+      <pre>GET /userSearch?name=peter%26email=foo&amp;back=/home</pre></div>
+
+      <h3>4. Override the existing parameter — inject the same name</h3>
+      <div class="term"><div class="term-bar"><span class="tag req">sent</span></div>
+      <pre>GET /userSearch?name=peter<span class="hl">%26name=carlos</span>&amp;back=/home</pre></div>
+      <div class="term"><div class="term-bar"><span class="tag res">internal request — TWO name params</span></div>
+      <pre>GET /users/search?name=peter&amp;name=carlos&amp;publicProfile=true</pre></div>
+
+      <div class="twrap"><table>
+        <tr><th>Backend</th><th>Behaviour with duplicate params</th><th>Result</th></tr>
+        <tr><td>PHP</td><td>uses the <strong>last</strong> one</td><td>searches <code>carlos</code></td></tr>
+        <tr><td>ASP.NET</td><td><strong>combines</strong> both</td><td><code>peter,carlos</code> → often an error</td></tr>
+        <tr><td>Node.js / Express</td><td>uses the <strong>first</strong> one</td><td>unchanged, still <code>peter</code></td></tr>
+      </table></div>
+      <p>If the backend takes the injected one, try <code>name=administrator</code> — potential login-as-admin.</p>
+
+      <div class="burpcard">
+        <div class="bh">Lab walkthrough — SSPP in a query string (login as administrator)</div>
+        <p style="color:var(--text-mute); font-size:.88rem; margin-bottom:.6rem;">
+          Goal: log in as <code>administrator</code> and delete <code>carlos</code>.
+        </p>
+        <ol class="steps">
+          <li>Trigger a password reset for <code>administrator</code> in Burp's browser.</li>
+          <li>In <code>Proxy → HTTP history</code>, find <code>POST /forgot-password</code> and note the related <code>forgotPassword.js</code>.</li>
+          <li>Send the request to Repeater, resend once to confirm a stable baseline response.</li>
+          <li>Change <code>username</code> to something invalid (<code>administratorx</code>) → get <code>Invalid username</code>.</li>
+          <li>Try injecting <code>&amp;x=y</code>: <code>username=administrator%26x=y</code> → response changes to <code>Parameter is not supported</code>. The change in error message is the signal that injection landed.</li>
+          <li>Try truncating: <code>username=administrator%23</code> → <code>Field not specified</code>. This implies the internal query includes a <code>field</code> parameter that just got truncated away.</li>
+          <li>Inject a real-looking <code>field</code>: <code>username=administrator%26field=x%23</code> → <code>Invalid field</code>. Confirms <code>field</code> is a recognised parameter.</li>
+          <li>Send to Intruder, mark the value: <code>username=administrator%26field=§x§%23</code>. Payloads → <strong>Add from list → Server-side variable names</strong> (Burp built-in) → start attack.</li>
+          <li>Requests with <code>username</code> and <code>email</code> both return <code>200</code> — try <code>field=email</code> directly to confirm it's valid.</li>
+          <li>Check <code>forgotPassword.js</code> — it references <code>reset_token</code> in the reset endpoint.</li>
+          <li>Try <code>username=administrator%26field=reset_token%23</code> → the response now leaks the actual password reset token.</li>
+          <li>Visit <code>/forgot-password?reset_token=&lt;leaked token&gt;</code> in the browser, set a new password.</li>
+          <li>Log in as administrator, open the admin panel, delete <code>carlos</code>. ✅</li>
+        </ol>
+        <div class="callout tip"><span class="k">the actual skill being tested</span><p>Reading each error message as a clue to reverse-engineer the internal request's structure — building a hypothesis step by step rather than guessing a payload and hoping.</p></div>
+      </div>
+    </section>
+
+    <section class="topic" id="sspp-path">
+      <h2><span class="num">10.2</span> SSPP in REST paths</h2>
+      <p class="desc">Same root cause, but the parameter lives inside the URL path — so the technique is path traversal, not <code>#</code>/<code>&amp;</code>.</p>
+
+      <div class="term"><div class="term-bar"><span class="tag req">your request</span></div>
+      <pre>GET /edit_profile.php?name=peter</pre></div>
+      <div class="term"><div class="term-bar"><span class="tag res">internal request</span></div>
+      <pre>GET /api/private/users/peter</pre></div>
+
+      <p>Inject an encoded <code>../</code> sequence to "escape" the <code>peter</code> path
+      segment:</p>
+      <div class="term"><div class="term-bar"><span class="tag req">sent</span></div>
+      <pre>GET /edit_profile.php?name=peter<span class="hl">%2f..%2fadmin</span></pre></div>
+      <div class="term"><div class="term-bar"><span class="tag res">internal request</span></div>
+      <pre>GET /api/private/users/peter<span class="hl">/../admin</span></pre></div>
+      <p>If the internal client/back-end <strong>normalizes</strong> the path, this resolves to:</p>
+      <div class="term"><div class="term-bar"><span class="tag res">normalized</span></div>
+      <pre>GET /api/private/users/<span class="hl">admin</span></pre></div>
+      <p>The intended target (<code>peter</code>) got swapped for <code>admin</code> — the app now
+      operates on the admin profile instead of your own.</p>
+
+      <div class="callout warn"><span class="k">always URL-encode the slash</span><p>A raw <code>/</code> risks getting blocked by a WAF as an obvious traversal attempt, or mis-parsed before it even reaches the vulnerable logic. Encoding as <code>%2f</code> keeps it inside the parameter until the internal request is constructed.</p></div>
+
+      <div class="burpcard">
+        <div class="bh">Burp walkthrough</div>
+        <ol class="steps">
+          <li>Send the target request to Repeater, confirm baseline response.</li>
+          <li>Test a no-op traversal first: <code>name=peter/../peter</code> (URL-encode the <code>/</code> via right-click → <strong>URL-encode selection</strong>). Same response as baseline confirms normalization happens.</li>
+          <li>Swap the target: <code>name=peter%2f..%2fadmin</code>. Compare — did it return the admin profile instead of an error?</li>
+          <li>If the endpoint supports editing, verify actual impact by submitting a change and confirming it landed on the admin account, not your own.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="topic" id="sspp-json">
+      <h2><span class="num">10.3</span> SSPP in structured data (JSON)</h2>
+      <p class="desc">Break out of a JSON string using its own syntax characters.</p>
+
+      <h3>Case A — client sends form data, internal request is JSON</h3>
+      <div class="term"><div class="term-bar"><span class="tag req">your request</span></div>
+      <pre>POST /myaccount  name=peter</pre></div>
+      <div class="term"><div class="term-bar"><span class="tag res">internal request</span></div>
+      <pre>PATCH /users/7312/update {"name":"peter"}</pre></div>
+      <p>Since the client format has no concept of quotes, you can inject a raw <code>"</code>
+      straight away:</p>
+      <div class="term"><div class="term-bar"><span class="tag req">sent</span></div>
+      <pre>POST /myaccount  name=peter<span class="hl">","access_level":"administrator</span></pre></div>
+      <div class="term"><div class="term-bar"><span class="tag res">internal JSON becomes valid — and polluted</span></div>
+      <pre>{"name":"peter",<span class="hl">"access_level":"administrator"</span>}</pre></div>
+
+      <h3>Case B — client already sends JSON (one extra layer of escaping)</h3>
+      <div class="term"><div class="term-bar"><span class="tag req">your request</span></div>
+      <pre>POST /myaccount  {"name": "peter"}</pre></div>
+      <p>Here the quote needs escaping (<code>\"</code>) so your own client-side JSON stays valid
+      syntax — the escape only "resolves" once the server decodes the value:</p>
+      <div class="term"><div class="term-bar"><span class="tag req">sent</span></div>
+      <pre>POST /myaccount
+{"name": "peter<span class="hl">\",\"access_level\":\"administrator</span>"}</pre></div>
+      <div class="term"><div class="term-bar"><span class="tag res">internal request after decode + concatenation</span></div>
+      <pre>PATCH /users/7312/update {"name":"peter","access_level":"administrator"}</pre></div>
+
+      <div class="callout">
+        <span class="k">why this happens (root cause)</span>
+        <p>The internal request is built with string concatenation instead of proper
+        serialization (e.g. <code>JSON.stringify()</code> against a real object). One quote breaks
+        the illusion that it's "just a string" and turns your input into structural JSON.</p>
+      </div>
+
+      <h3>It can happen in responses too</h3>
+      <p>If stored input (e.g. a "bio" field, safely saved in the DB) later gets embedded into a
+      JSON <em>response</em> without encoding, the same break-out trick can inject extra fields
+      into data returned to the client — same detection approach, just via stored input instead
+      of a live request.</p>
+
+      <div class="callout tip"><span class="k">not JSON-only</span><p>Same pattern applies to any structured format (XML included — see XInclude attacks under XXE injection).</p></div>
+    </section>
+
+    <section class="topic" id="sspp-tools">
+      <h2><span class="num">10.4</span> Automated tools &amp; prevention</h2>
+
+      <h3>Burp Scanner — "Suspicious input transformation"</h3>
+      <p>During an <strong>Audit</strong> scan (not Crawl), Burp flags cases where your input
+      appears transformed in the response — a sign it's being processed/re-embedded somewhere.
+      This is a lead, not a confirmed bug — verify manually with the techniques above.</p>
+
+      <h3>Backslash Powered Scanner BApp</h3>
+      <p>Classifies inputs as <strong>boring</strong> (ignore), <strong>interesting</strong>
+      (investigate manually), or <strong>vulnerable</strong> (still verify real impact yourself).</p>
+
+      <div class="burpcard">
+        <div class="bh">Burp walkthrough — audit + Backslash Powered Scanner</div>
+        <ol class="steps">
+          <li>Add target to <code>Target → Scope</code>.</li>
+          <li>Install <strong>Backslash Powered Scanner</strong> from the BApp Store (runs alongside Scanner's audit engine).</li>
+          <li>Right-click the request → <strong>Scan</strong> → this time pick <strong>Audit</strong>.</li>
+          <li>Check <code>Dashboard → Issues</code> for <em>Suspicious input transformation</em> and Backslash Powered Scanner findings.</li>
+          <li>For anything "interesting" or flagged, jump to Repeater and manually run the truncate / inject / override tests above.</li>
+        </ol>
+      </div>
+
+      <h3>Prevention</h3>
+      <ul>
+        <li><strong>Allowlist</strong> the characters that never need encoding — encode everything else before it's included in a server-side request.</li>
+        <li>Use proper context-aware encoding libraries (URL-encoding for URLs, JSON serialization for JSON) instead of manual string concatenation.</li>
+        <li>Strictly validate that all input matches the expected format/structure before it's used anywhere downstream.</li>
+      </ul>
+    </section>
+
+    <div class="callout" style="margin-top:3rem;">
+      <span class="k">module status</span>
+      <p>API Testing module complete — recon through SSPP. Next up: Access Control.</p>
+    </div>
+
+  </main>
+</div>
+
+<footer>
+  personal BSCP prep notes · content paraphrased from study sessions and Burp/PortSwigger Academy concepts, not copied verbatim
+</footer>
+
+<script src="../assets/script.js"></script>
+</body>
+</html>

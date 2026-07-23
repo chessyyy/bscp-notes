@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BSCP Notes — Afif's Study Log</title>
+<meta name="description" content="Personal BSCP (Burp Suite Certified Practitioner) study notes — API testing, access control, and more.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<div class="topbar">
+  <div class="brand"><span class="dot"></span>BSCP Notes <span class="sub">// afif's lab log</span></div>
+  <nav>
+    <a href="index.html" class="active">Modules</a>
+    <a href="https://portswigger.net/web-security" target="_blank" rel="noopener">PortSwigger Academy ↗</a>
+  </nav>
+</div>
+
+<section class="hero">
+  <div class="eyebrow">study log — burp suite certified practitioner</div>
+  <h1>Notes from breaking APIs, one Repeater tab at a time.</h1>
+  <p class="lede">
+    Personal working notes for BSCP prep — written the way I actually explain it to myself:
+    plain language first, root cause second, exact Burp clicks third. Each module below
+    tracks one topic area from the Academy path.
+  </p>
+  <div class="stat-row">
+    <div class="stat"><span class="n">1</span><span class="l">module live</span></div>
+    <div class="stat"><span class="n">14</span><span class="l">topics logged</span></div>
+    <div class="stat"><span class="n">∞</span><span class="l">more coming</span></div>
+  </div>
+</section>
+
+<div class="grid">
+
+  <div class="card">
+    <span class="status">✓ written</span>
+    <div class="idx">MODULE 01</div>
+    <h3>API Testing</h3>
+    <p>Recon, documentation discovery, hidden endpoints &amp; parameters, mass assignment,
+      and server-side parameter pollution across query strings, REST paths, and JSON.</p>
+    <div class="tags">
+      <span class="pill">recon</span>
+      <span class="pill">mass assignment</span>
+      <span class="pill">SSPP</span>
+      <span class="pill">Burp Intruder</span>
+    </div>
+    <a class="open" href="modules/api-testing.html" aria-label="Open API Testing module"></a>
+  </div>
+
+  <div class="card disabled">
+    <span class="status soon">planned</span>
+    <div class="idx">MODULE 02</div>
+    <h3>Access Control</h3>
+    <p>Vertical &amp; horizontal privilege escalation, IDOR/BOLA, multi-step process flaws.</p>
+    <div class="tags"><span class="pill">TBD</span></div>
+  </div>
+
+  <div class="card disabled">
+    <span class="status soon">planned</span>
+    <div class="idx">MODULE 03</div>
+    <h3>GraphQL</h3>
+    <p>Introspection, injection, and batching attacks against GraphQL APIs.</p>
+    <div class="tags"><span class="pill">TBD</span></div>
+  </div>
+
+</div>
+
+<footer>
+  built for personal BSCP prep · hosted on GitHub Pages · content paraphrased from study sessions, not copied from source material
+</footer>
+
+<script src="assets/script.js"></script>
+</body>
+</html>
