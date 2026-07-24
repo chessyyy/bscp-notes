@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>BSCP Notes — Afif's Study Log</title>
-<meta name="description" content="Personal BSCP (Burp Suite Certified Practitioner) study notes — API testing, access control, and more.">
+<title>BSCP Study Notes</title>
+<meta name="description" content="BSCP (Burp Suite Certified Practitioner) study notes — API testing, WebSockets, and more, explained in plain language with Burp Suite walkthroughs.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/style.css">
@@ -12,7 +12,7 @@
 <body>
 
 <div class="topbar">
-  <div class="brand"><span class="dot"></span>BSCP Notes <span class="sub">// afif's lab log</span></div>
+  <div class="brand"><span class="dot"></span>BSCP Study Notes</div>
   <nav>
     <a href="index.html" class="active">Modules</a>
     <a href="https://portswigger.net/web-security" target="_blank" rel="noopener">PortSwigger Academy ↗</a>
@@ -20,28 +20,29 @@
 </div>
 
 <section class="hero">
-  <div class="eyebrow">study log — burp suite certified practitioner</div>
-  <h1>Notes from breaking APIs, one Repeater tab at a time.</h1>
+  <div class="term-prompt"><span class="p1">root@bscp</span><span class="p2">:~$</span> cat modules/*.md<span class="cursor"></span></div>
+  <h1>BSCP Study Notes</h1>
   <p class="lede">
-    Personal working notes for BSCP prep — written the way I actually explain it to myself:
-    plain language first, root cause second, exact Burp clicks third. Each module below
-    tracks one topic area from the Academy path.
+    Plain-language notes on web application security testing, written while
+    studying for the Burp Suite Certified Practitioner exam. Every topic is
+    explained simply first, then broken down into the exact Burp Suite clicks
+    to reproduce it.
   </p>
   <div class="stat-row">
-    <div class="stat"><span class="n">1</span><span class="l">module live</span></div>
-    <div class="stat"><span class="n">14</span><span class="l">topics logged</span></div>
-    <div class="stat"><span class="n">∞</span><span class="l">more coming</span></div>
+    <div class="stat"><span class="n">02</span><span class="l">modules live</span></div>
+    <div class="stat"><span class="n">20+</span><span class="l">topics covered</span></div>
+    <div class="stat"><span class="n">100%</span><span class="l">Burp walkthroughs</span></div>
   </div>
 </section>
 
 <div class="grid">
 
   <div class="card">
-    <span class="status">✓ written</span>
+    <span class="status">done</span>
     <div class="idx">MODULE 01</div>
     <h3>API Testing</h3>
-    <p>Recon, documentation discovery, hidden endpoints &amp; parameters, mass assignment,
-      and server-side parameter pollution across query strings, REST paths, and JSON.</p>
+    <p>Recon, finding hidden endpoints and parameters, mass assignment, and
+      server-side parameter pollution in query strings, REST paths, and JSON.</p>
     <div class="tags">
       <span class="pill">recon</span>
       <span class="pill">mass assignment</span>
@@ -51,26 +52,25 @@
     <a class="open" href="modules/api-testing.html" aria-label="Open API Testing module"></a>
   </div>
 
-  <div class="card disabled">
-    <span class="status soon">planned</span>
+  <div class="card">
+    <span class="status">done</span>
     <div class="idx">MODULE 02</div>
-    <h3>Access Control</h3>
-    <p>Vertical &amp; horizontal privilege escalation, IDOR/BOLA, multi-step process flaws.</p>
-    <div class="tags"><span class="pill">TBD</span></div>
-  </div>
-
-  <div class="card disabled">
-    <span class="status soon">planned</span>
-    <div class="idx">MODULE 03</div>
-    <h3>GraphQL</h3>
-    <p>Introspection, injection, and batching attacks against GraphQL APIs.</p>
-    <div class="tags"><span class="pill">TBD</span></div>
+    <h3>WebSockets</h3>
+    <p>How WebSocket connections work, manipulating messages and handshakes in
+      Burp, exploiting them for XSS/SQLi, and cross-site WebSocket hijacking.</p>
+    <div class="tags">
+      <span class="pill">WebSockets</span>
+      <span class="pill">CSWSH</span>
+      <span class="pill">stored XSS</span>
+      <span class="pill">Burp Repeater</span>
+    </div>
+    <a class="open" href="modules/websockets.html" aria-label="Open WebSockets module"></a>
   </div>
 
 </div>
 
 <footer>
-  built for personal BSCP prep · hosted on GitHub Pages · content paraphrased from study sessions, not copied from source material
+  personal BSCP prep notes · hosted on GitHub Pages
 </footer>
 
 <script src="assets/script.js"></script>
